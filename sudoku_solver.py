@@ -3,6 +3,8 @@ import csv
 import sys
 import time
 import heapq
+import itertools
+
 
 def readCSV(filename)-> np.ndarray:
     """
@@ -61,7 +63,24 @@ class SudokuSolver:
 
         #TODO
         # Vérifier si le nombre "number" peut être placé à la case (row, col) dans la grille "grid"
-        return None
+        
+        for c in range(9):
+            if c != col and grid[row][c] == number:
+                return False
+
+        for r in range(9):
+            if r != row and grid[r][col] == number:
+                return False
+
+        start_row = (row // 3) * 3
+        start_col = (col // 3) * 3
+
+        for r in range(start_row, start_row + 3):
+            for c in range(start_col, start_col + 3):
+                if (r != row or c != col) and grid[r][c] == number:
+                    return False
+
+        return True
     
     def find_empty(self, grid : np.ndarray) -> tuple[int, int]:
         """
@@ -121,18 +140,47 @@ class SudokuSolver:
             return True
         return False
 
-    def solve_DFS(self, cur_grid :np.ndarray) -> np.ndarray:
+    def solve_DFS(self, cur_grid :np.ndarray) -> tuple[np.ndarray, int]:
         print(f"\n--- Uninformed Search DFS---")
         start_time = time.time()
         nodes_expanded = 0
 
         #TODO
         # Implémenter l'algorithme de recherche profondeur d'abord ici.
+        
+        def dfs(grid: np.ndarray) -> bool:
+            nonlocal nodes_expanded
+
+            empty_pos = self.find_empty(grid)
+            if not empty_pos:
+                return True
+            
+            row, col = empty_pos
+
+            for num in range(1, 10):
+                nodes_expanded += 1   
+
+                grid[row, col] = num
+
+                if self.is_valid_move(grid, row, col, num):
+                    if dfs(grid):
+                        return True
+
+                grid[row, col] = 0   
+
+            return False
+
+        grid_copy = cur_grid.copy()
+        success = dfs(grid_copy)
+
 
         print(f"Time: {time.time() - start_time:.4f}s")
         print(f"Nodes Expanded: {nodes_expanded}")
-
-        return cur_grid
+        
+        if success:
+            return grid_copy, nodes_expanded
+        else:
+            return cur_grid, nodes_expanded
 
     def heuristic(self, grid : np.ndarray) -> int:
         """
@@ -143,10 +191,10 @@ class SudokuSolver:
 
         #TODO
         # Implémenter une heuristique admissible et cohérente
-
-        return 0 # Heuristique triviale
+        
+        return int(np.count_nonzero(grid == 0)) # Heuristique triviale
     
-    def solve_AStar(self, grid : np.ndarray) -> np.ndarray:
+    def solve_AStar(self, grid : np.ndarray) -> tuple[np.ndarray, int]:
         print(f"\n--- A* Search ---")
         start_time = time.time()
         nodes_expanded = 0
@@ -155,20 +203,66 @@ class SudokuSolver:
         # Implémenter l'algorithme A* qui utilise la fonction de cout g et l'heuristique h pour une fonction d'évaluation f=g+h qui classe les noeuds à explorer
         # Utilisez la méthode heuristic() que vous avez implémenté plus haut
         # Hint: utilisez heapq pour une liste qui garde l'ordre croissant automatiquement
+            
+        
+        counter = itertools.count()
+        initial_h = self.heuristic(grid)
+        open_list = []
+        heapq.heappush(open_list, (initial_h, 0, next(counter), grid.copy()))
+
+        while open_list:
+            _, g, _, current_grid = heapq.heappop(open_list)
+            nodes_expanded += 1
+
+            empty_pos = self.find_empty(current_grid)
+            if not empty_pos:
+                print(f"Time: {time.time() - start_time:.4f}s")
+                print(f"Nodes Expanded: {nodes_expanded}")
+                return current_grid, nodes_expanded
+
+            row, col = empty_pos
+
+            for num in range(1, 10):
+                if self.is_valid_move(current_grid, row, col, num):
+                    new_grid = current_grid.copy()
+                    new_grid[row, col] = num
+                    h = self.heuristic(new_grid)
+                    g_new = g + 1  
+                    f_new = g_new + h
+                    heapq.heappush(open_list, (f_new, g_new, next(counter), new_grid))
 
         print(f"Time: {time.time() - start_time:.4f}s")
         print(f"Nodes Expanded: {nodes_expanded}")
 
-        return grid
+        return grid, nodes_expanded
 
     def get_best_node(self, grid : np.ndarray) -> tuple[tuple[int, int], list]:
 
         #TODO
         # Implémenter l'optimisation pour l'algorithme vorace qui choisi la meilleure case à remplir et les nombres possibles à mettre dedans
 
-        return self.find_empty(), [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        best_pos = None
+        legal_numbers = []
+        min_options = 10
+
+        for i in range(9):
+            for j in range(9):
+                if grid[i, j] == 0:
+                    options = [num for num in range(1, 10) if self.is_valid_move(grid, i, j, num)]
+                    if len(options) == 0:
+                        return (i, j), []
+                    if len(options) < min_options:
+                        min_options = len(options)
+                        best_pos = (i, j)
+                        legal_numbers = options
+                        if min_options == 1:
+                            return best_pos, legal_numbers
+
+        if best_pos is None:
+            return None, []
+        return best_pos, legal_numbers
     
-    def solve_greedy(self, grid : np.ndarray) -> np.ndarray:
+    def solve_greedy(self, grid : np.ndarray) -> tuple[np.ndarray, int]:
         print(f"\n--- Greedy Best-First Search ---")
         start_time = time.time()
         nodes_expanded = 0
@@ -176,14 +270,42 @@ class SudokuSolver:
         #TODO
         # Implémenter l'algorithme de recherche vorace qui choisi la meilleure case à remplir (utilisez get_best_node())
 
-        return grid
+        def backtrack(cur_grid):
+            nonlocal nodes_expanded
+            nodes_expanded += 1
+
+            pos, options = self.get_best_node(cur_grid)
+            if pos is None:
+                return True
+
+            if len(options) == 0:
+                return False
+
+            row, col = pos
+            for num in options:
+                cur_grid[row, col] = num
+                if backtrack(cur_grid):
+                    return True
+                cur_grid[row, col] = 0 
+
+            return False
+
+        grid_copy = grid.copy()
+        success = backtrack(grid_copy)
+
+        print(f"Time: {time.time() - start_time:.4f}s")
+        print(f"Nodes Expanded: {nodes_expanded}")
+        if success:
+            return grid_copy, nodes_expanded    
+        else:
+            return grid, nodes_expanded
 
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description='Sudoku solver (with 3 different search algorithms)')
     parser.add_argument('--search_algorithm', default='Full_Run', 
                         help='which search algorithm to use bewtween "uniformed", "A*", and "greedy" (default A*)')
-    parser.add_argument('--grid', default='defaultGrid.csv', help='filename of the grid to solve')
+    parser.add_argument('--grid', default='defaultGrid.csv', help='fi1`lename of the grid to solve')
     
     args = parser.parse_args()
     solver = SudokuSolver()
@@ -196,27 +318,31 @@ if __name__ == '__main__':
         sys.exit(1)
     
     sol = []
+    nodes = 0
     if args.search_algorithm == "uninformed":
-        sol = solver.solve_DFS(grid=grid)
+        sol, nodes = solver.solve_DFS(cur_grid=grid)
     elif args.search_algorithm == "A*":
-        sol = solver.solve_AStar(grid=grid)
+        sol, nodes = solver.solve_AStar(grid=grid)
     elif args.search_algorithm == "greedy":
-        sol = solver.solve_greedy(grid=grid)
+        sol,nodes = solver.solve_greedy(grid=grid)
     else: # Full run
         # DFS
-        sol = solver.solve_DFS(grid)
+        sol, nodes = solver.solve_DFS(grid)
         print_grid(sol)
+        print(nodes)
         print(solver.check_solution(sol))
 
         # A*
-        sol = solver.solve_AStar(grid)
+        sol, nodes = solver.solve_AStar(grid)
         print_grid(sol)
+        print(nodes)
         print(solver.check_solution(sol))
 
         # Greedy
-        sol = solver.solve_greedy(grid)
+        sol, nodes = solver.solve_greedy(grid)
     
     print_grid(sol)
+    print(nodes)
     print(solver.check_solution(sol))
     
     
